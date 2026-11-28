@@ -1,0 +1,154 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import PhotoEditor
+
+@MainActor
+struct EditorModelTests {
+    private func loaded() throws -> EditorModel {
+        let model = EditorModel()
+        model.load(try Fixture.load(Fixture.quadrants()))
+        return model
+    }
+
+    @Test func eachEditUndoesAndRedoesSeparately() throws {
+        let model = try loaded()
+        #expect(!model.canUndo && !model.canRedo)
+        model.rotate(clockwise: true)
+        model.edit("Exposure") { $0.color.exposure = 10 }
+        model.undo()
+        #expect(model.state.color.exposure == 0 && model.state.quarterTurns == 1)
+        model.undo()
+        #expect(model.state == EditState() && !model.canUndo && model.canRedo)
+        model.redo()
+        model.redo()
+        #expect(model.state.color.exposure == 10 && model.state.quarterTurns == 1 && !model.canRedo)
+        model.undo()
+        model.undo()
+        model.redo()
+        #expect(model.state.quarterTurns == 1 && model.state.color.exposure == 0)
+    }
+
+    @Test func aSliderDragIsOneStep() throws {
+        let model = try loaded()
+        model.beginInteraction("Rotate")
+        for value in 1...20 { model.edit("Angle") { $0.angleDegrees = value } }
+        model.endInteraction()
+        model.undo()
+        #expect(model.state.angleDegrees == 0 && !model.canUndo)
+        model.redo()
+        #expect(model.state.angleDegrees == 20)
+    }
+
+    @Test func clickWithoutChangeAddsNoStep() throws {
+        let model = try loaded()
+        model.beginInteraction("Rotate")
+        model.endInteraction()
+        model.edit("Exposure") { $0.color.exposure = 0 }
+        #expect(!model.canUndo)
+    }
+
+    @Test func undoDuringAnUnfinishedDragStillWorks() throws {
+        let model = try loaded()
+        model.beginInteraction("Exposure")
+        model.edit("Exposure") { $0.color.exposure = 30 }
+        model.undo() // no release was reported
+        #expect(model.state.color.exposure == 0 && model.canRedo)
+        model.edit("Tint") { $0.color.tint = 5 }
+        #expect(model.canUndo)
+    }
+
+    /// Press, several value changes, release: as AppKit delivers them, and one undo step.
+    @Test func sliderPressToReleaseIsOneUndoStep() async throws {
+        let model = try loaded()
+        let slider = TrackingSlider(value: 0, minValue: -100, maxValue: 100, target: nil, action: nil)
+        slider.onBegin = { model.beginInteraction("Exposure") }
+        slider.onEnd = { model.endInteraction() }
+        slider.onChange = { value in model.edit("Exposure") { $0.color.exposure = value } }
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0,
+                                            windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1,
+                                            pressure: 1))
+        }
+        slider.mouseDown(with: try event(.leftMouseDown))
+        for value in [10.0, 20, 30] {
+            slider.doubleValue = value
+            slider.valueChanged()
+        }
+        slider.mouseUp(with: try event(.leftMouseUp))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(model.state.color.exposure == 30)
+        model.undo()
+        #expect(model.state.color.exposure == 0 && !model.canUndo)
+    }
+
+    @Test func editMenuUndoesAndRedoes() throws {
+        let delegate = try #require(NSApp.delegate as? AppDelegate)
+        delegate.model.load(try Fixture.load(Fixture.quadrants()))
+        delegate.model.rotate(clockwise: true)
+        let menu = try #require(NSApp.mainMenu?.items.compactMap(\.submenu).first { $0.title == "Edit" })
+        func choose(_ title: String) {
+            menu.update()
+            menu.performActionForItem(at: menu.indexOfItem(withTitle: title))
+        }
+        choose("Undo")
+        #expect(delegate.model.state.quarterTurns == 0)
+        choose("Redo")
+        #expect(delegate.model.state.quarterTurns == 1)
+        delegate.model.markExported(delegate.model.state) // so quitting the test host does not prompt
+    }
+
+    @Test func newEditClearsRedo() throws {
+        let model = try loaded()
+        model.rotate(clockwise: true)
+        model.undo()
+        model.edit("Tint") { $0.color.tint = 5 }
+        #expect(!model.canRedo)
+    }
+
+    @Test func cropIsRecordedOnlyWhenApplied() throws {
+        let model = try loaded()
+        model.beginCrop()
+        model.cropDraft = CGRect(x: 0, y: 0, width: 0.5, height: 1)
+        #expect(!model.canUndo)
+        model.cancelCrop()
+        #expect(model.state == EditState() && !model.canUndo)
+        model.beginCrop()
+        model.cropDraft = CGRect(x: 0, y: 0, width: 0.5, height: 1)
+        model.applyCrop()
+        #expect(model.displaySize == CGSize(width: 40, height: 40))
+        model.beginCrop()
+        #expect(model.displaySize == CGSize(width: 80, height: 40)) // full image again
+        model.undo()
+        #expect(!model.isCropping && model.state == EditState())
+    }
+
+    @Test func rotatingWhileCroppingTurnsTheDraft() throws {
+        let model = try loaded()
+        model.beginCrop()
+        model.cropDraft = CGRect(x: 0, y: 0, width: 0.25, height: 0.5)
+        model.rotate(clockwise: true)
+        #expect(model.cropDraft == CGRect(x: 0.5, y: 0, width: 0.5, height: 0.25))
+    }
+
+    @Test func warnsOnlyAboutUnexportedEdits() throws {
+        let model = try loaded()
+        #expect(!model.hasUnexportedEdits)
+        model.rotate(clockwise: true)
+        #expect(model.hasUnexportedEdits)
+        model.markExported(model.state)
+        #expect(!model.hasUnexportedEdits)
+        model.rotate(clockwise: true)
+        #expect(model.hasUnexportedEdits)
+        model.load(try Fixture.load(Fixture.quadrants()))
+        #expect(!model.hasUnexportedEdits && !model.canUndo)
+    }
+
+    @Test func allToolsFitAtTheMinimumWindowSize() throws {
+        let model = try loaded()
+        model.beginCrop()
+        let view = NSHostingView(rootView: InspectorView(model: model))
+        let toolbarHeight: CGFloat = 50
+        #expect(view.fittingSize.height <= ContentView.minimumSize.height - toolbarHeight, "\(view.fittingSize)")
+    }
+}
