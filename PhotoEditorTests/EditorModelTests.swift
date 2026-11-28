@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import SwiftUI
 import Testing
 @testable import PhotoEditor
@@ -102,6 +103,50 @@ struct EditorModelTests {
         let items = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items) ?? []
         let item = try #require(items.first { $0.keyEquivalent == "s" && $0.keyEquivalentModifierMask == .command })
         #expect(item.action == #selector(AppDelegate.exportImage(_:)))
+    }
+
+    private func modelWithMask(_ find: @escaping @Sendable (CIImage) throws -> CIImage?) throws -> EditorModel {
+        let model = EditorModel(findMask: find)
+        model.load(try Fixture.load(Fixture.quadrants()))
+        return model
+    }
+
+    @Test func backgroundRemovalAndRestoreAreSeparateUndoSteps() async throws {
+        let model = try modelWithMask { CIImage(color: .white).cropped(to: $0.extent) }
+        #expect(await model.toggleBackground() == nil)
+        #expect(model.state.backgroundRemoved && model.mask != nil && model.hasUnexportedEdits)
+        #expect(await model.toggleBackground() == nil)
+        #expect(!model.state.backgroundRemoved)
+        model.undo()
+        #expect(model.state.backgroundRemoved)
+        model.undo()
+        #expect(!model.state.backgroundRemoved && !model.canUndo)
+        model.redo()
+        #expect(model.state.backgroundRemoved)
+    }
+
+    @Test func noPersonOrFailureLeavesTheImageUnchanged() async throws {
+        let none = try modelWithMask { _ in nil }
+        #expect(await none.toggleBackground()?.contains("No person") == true)
+        let failing = try modelWithMask { _ in throw ExportError.renderFailed }
+        #expect(await failing.toggleBackground() != nil)
+        for model in [none, failing] {
+            #expect(model.state == EditState() && !model.canUndo && !model.isRemovingBackground)
+        }
+    }
+
+    @Test func resultForAPreviousImageIsDiscarded() async throws {
+        let release = DispatchSemaphore(value: 0)
+        let model = try modelWithMask {
+            release.wait()
+            return CIImage(color: .white).cropped(to: $0.extent)
+        }
+        let pending = Task { await model.toggleBackground() }
+        while !model.isRemovingBackground { await Task.yield() }
+        model.load(try Fixture.load(Fixture.quadrants()))
+        release.signal()
+        #expect(await pending.value == nil)
+        #expect(model.mask == nil && model.state == EditState() && !model.isRemovingBackground)
     }
 
     @Test func newEditClearsRedo() throws {

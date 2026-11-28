@@ -24,12 +24,15 @@ enum ExportError: LocalizedError {
 
 enum Exporter {
     /// Encodes the edited image in memory.
-    static func encode(_ image: LoadedImage, state: EditState, format: ExportFormat,
+    static func encode(_ image: LoadedImage, state: EditState, mask: CIImage? = nil, format: ExportFormat,
                        quality: Double) throws -> Data {
-        var output = RenderPipeline.render(image.full, state: state)
+        // Never export the background when the edits say it is removed.
+        if state.backgroundRemoved && mask == nil { throw ExportError.renderFailed }
+        var output = RenderPipeline.render(image.full, state: state, mask: mask)
         let extent = output.extent
-        let keepsAlpha = format == .png && image.hasAlpha
-        if format == .jpeg && image.hasAlpha {
+        let transparent = image.hasAlpha || state.backgroundRemoved
+        let keepsAlpha = format == .png && transparent
+        if format == .jpeg && transparent {
             output = output.composited(over: CIImage(color: .white).cropped(to: extent))
         }
 

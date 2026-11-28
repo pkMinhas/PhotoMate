@@ -22,6 +22,7 @@ struct EditState: Equatable, Sendable {
     /// Normalized, top-left origin, relative to the rotated and trimmed image.
     var cropRect = EditState.fullCrop
     var color = ColorAdjustments()
+    var backgroundRemoved = false
 
     static let angleRange = -45...45
     static let fullCrop = CGRect(x: 0, y: 0, width: 1, height: 1)

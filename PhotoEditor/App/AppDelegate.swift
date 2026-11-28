@@ -19,7 +19,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let root = ContentView(model: model,
                                openPanel: { [weak self] in self?.openDocument(nil) },
                                open: { [weak self] url in self?.open(url) },
-                               export: { [weak self] in self?.exportImage(nil) })
+                               export: { [weak self] in self?.exportImage(nil) },
+                               toggleBackground: { [weak self] in self?.toggleBackground() })
         window = NSWindow(contentViewController: NSHostingController(rootView: root))
         window.title = "Photo Editor"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -90,7 +91,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc func exportImage(_ sender: Any?) {
-        guard let image = model.image, !model.isBusy, !model.isCropping, window.attachedSheet == nil
+        guard let image = model.image, !model.isBusy, !model.isCropping, !model.isRemovingBackground,
+              window.attachedSheet == nil
         else { return }
 
         let options = ExportOptions()
@@ -100,7 +102,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.nameFieldStringValue = baseName + "." + options.format.fileExtension
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
-        let accessory = NSHostingView(rootView: ExportOptionsView(options: options, hasTransparency: image.hasAlpha))
+        let accessory = NSHostingView(rootView: ExportOptionsView(options: options,
+                                                             hasTransparency: image.hasAlpha
+                                                                 || model.state.backgroundRemoved))
         accessory.frame.size = accessory.fittingSize
         panel.accessoryView = accessory
         options.formatChanged = { [weak panel] format in panel?.allowedContentTypes = [format.type] }
@@ -117,11 +121,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func write(_ image: LoadedImage, to url: URL, format: ExportFormat, quality: Double) {
         let state = model.state
+        let mask = model.mask
         model.isBusy = true
         Task {
             let result = await Task.detached(priority: .userInitiated) {
                 Result {
-                    let data = try Exporter.encode(image, state: state, format: format, quality: quality)
+                    let data = try Exporter.encode(image, state: state, mask: mask, format: format,
+                                                   quality: quality)
                     try Exporter.write(data, to: url, source: image.url)
                 }
             }.value
@@ -147,6 +153,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         (NSApp.keyWindow?.firstResponder as? NSText)?.undoManager
     }
 
+    private func toggleBackground() {
+        Task {
+            guard let message = await model.toggleBackground() else { return }
+            showSheet(title: "Background not removed", message: message)
+        }
+    }
+
     @objc func zoomIn(_ sender: Any?) { model.zoomBy(1.25) }
     @objc func zoomOut(_ sender: Any?) { model.zoomBy(0.8) }
     @objc func zoomToFit(_ sender: Any?) { model.fit() }
@@ -158,7 +171,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(redoEdit(_:)):
             textUndoManager?.canRedo ?? (model.canRedo && !model.isBusy && window.attachedSheet == nil)
         case #selector(openDocument(_:)): !model.isBusy
-        case #selector(exportImage(_:)): model.image != nil && !model.isBusy && !model.isCropping
+        case #selector(exportImage(_:)):
+            model.image != nil && !model.isBusy && !model.isCropping && !model.isRemovingBackground
         case #selector(zoomIn(_:)), #selector(zoomOut(_:)), #selector(zoomToFit(_:)):
             model.image != nil && !model.isCropping
         default: true
@@ -180,9 +194,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func show(_ error: Error, title: String) {
+        showSheet(title: title, message: error.localizedDescription)
+    }
+
+    private func showSheet(title: String, message: String) {
         let alert = NSAlert()
         alert.messageText = title
-        alert.informativeText = error.localizedDescription
+        alert.informativeText = message
         alert.beginSheetModal(for: window)
     }
 }

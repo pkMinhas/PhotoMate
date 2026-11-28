@@ -3,6 +3,7 @@ import SwiftUI
 /// All editing tools, always visible.
 struct InspectorView: View {
     let model: EditorModel
+    var toggleBackground: () -> Void = {}
 
     private static let colorSliders: [(String, WritableKeyPath<ColorAdjustments, Int>)] = [
         ("Exposure", \.exposure), ("Contrast", \.contrast), ("Highlights", \.highlights),
@@ -45,6 +46,20 @@ struct InspectorView: View {
                 }
                 Button("Reset Color") { model.resetColor() }
                     .disabled(model.state.color == ColorAdjustments())
+            }
+            Divider()
+            section("Background") {
+                HStack {
+                    Button(model.state.backgroundRemoved ? "Restore" : "Remove",
+                           systemImage: model.state.backgroundRemoved ? "arrow.counterclockwise" : "person.crop.rectangle") {
+                        toggleBackground()
+                    }
+                    .disabled(model.isRemovingBackground)
+                    if model.isRemovingBackground {
+                        ProgressView().controlSize(.small)
+                        Text("Removing…").foregroundStyle(.secondary)
+                    }
+                }
             }
         }
         .padding(16)

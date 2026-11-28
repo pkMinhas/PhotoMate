@@ -1,3 +1,4 @@
+import AppKit
 import CoreImage
 import ImageIO
 import Metal
@@ -185,6 +186,129 @@ struct ImagingTests {
         try Exporter.write(Data("new".utf8), to: target, source: source)
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
                 == ["link.png", "out.png", "photo.png"])
+    }
+
+    /// A mask that keeps only the top left quadrant of an 80 by 40 image.
+    private func topLeftMask() throws -> CIImage {
+        let white = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 20, width: 40, height: 20))
+        let black = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 80, height: 40))
+        return try BackgroundRemover.materialize(white.composited(over: black), size: CGSize(width: 80, height: 40))
+    }
+
+    @Test func removedBackgroundIsTransparentInPngAndWhiteInJpg() throws {
+        let image = try Fixture.load(Fixture.quadrants())
+        let mask = try topLeftMask()
+        var state = EditState()
+        state.backgroundRemoved = true
+        let png = Fixture.decode(try Exporter.encode(image, state: state, mask: mask, format: .png, quality: 1)).0
+        #expect(Fixture.pixel(png, 10, 10).near(255, 0, 0))
+        #expect(Fixture.pixel(png, 60, 10).a == 0)
+        #expect(Fixture.pixel(png, 10, 30).a == 0)
+        let jpg = Fixture.decode(try Exporter.encode(image, state: state, mask: mask, format: .jpeg, quality: 1)).0
+        #expect(Fixture.pixel(jpg, 10, 10).near(255, 0, 0, tolerance: 6))
+        #expect(Fixture.pixel(jpg, 60, 30).near(255, 255, 255))
+    }
+
+    @Test func maskTurnsAndCropsWithTheImageAndIgnoresColorEdits() throws {
+        let image = try Fixture.load(Fixture.quadrants())
+        var state = EditState()
+        state.backgroundRemoved = true
+        state.rotate(clockwise: true)
+        state.color.exposure = -50
+        let out = Fixture.cgImage(RenderPipeline.render(image.full, state: state, mask: try topLeftMask()))
+        // Top left turns to top right.
+        #expect(Fixture.pixel(out, 30, 10).a == 255)
+        #expect(Fixture.pixel(out, 10, 10).a == 0)
+        #expect(Fixture.pixel(out, 30, 60).a == 0)
+    }
+
+    @Test func exportRefusesToIncludeARemovedBackground() throws {
+        var state = EditState()
+        state.backgroundRemoved = true
+        let image = try Fixture.load(Fixture.quadrants())
+        #expect(throws: ExportError.self) {
+            try Exporter.encode(image, state: state, format: .png, quality: 1)
+        }
+    }
+
+    @Test func onlySubjectsOverlappingAPersonAreKept() {
+        // 1: a person holding something, 2: a separate object, 3: barely touched by a person.
+        var labels = [UInt8](repeating: 0, count: 100 * 10)
+        var person = [UInt8](repeating: 0, count: 50 * 5)
+        for y in 0..<10 {
+            for x in 0..<30 { labels[y * 100 + x] = 1 }
+            for x in 40..<60 { labels[y * 100 + x] = 2 }
+            for x in 70..<100 { labels[y * 100 + x] = 3 }
+        }
+        for y in 0..<5 {
+            for x in 0..<8 { person[y * 50 + x] = 255 }   // about half of subject 1
+            person[y * 50 + 35] = 255                     // a sliver of subject 3
+        }
+        let kept = BackgroundRemover.instancesOverlappingPeople(
+            labels: ByteMap(width: 100, height: 10, pixels: labels),
+            person: ByteMap(width: 50, height: 5, pixels: person))
+        #expect(kept == IndexSet(integer: 1))
+    }
+
+    @Test func nearlyEmptyPersonMaskMeansNoPerson() {
+        var pixels = [UInt8](repeating: 0, count: 10_000)
+        #expect(!BackgroundRemover.hasPerson(ByteMap(width: 100, height: 100, pixels: pixels)))
+        for i in 0..<500 { pixels[i] = 255 }
+        #expect(BackgroundRemover.hasPerson(ByteMap(width: 100, height: 100, pixels: pixels)))
+    }
+
+    /// The steps after Vision: a small one-channel mask, enlarged, combined and stored.
+    @Test func personMaskIsEnlargedUprightAndCombined() throws {
+        var created: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 40, 30, kCVPixelFormatType_OneComponent8,
+                            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &created)
+        let buffer = try #require(created)
+        CVPixelBufferLockBaseAddress(buffer, [])
+        let base = try #require(CVPixelBufferGetBaseAddress(buffer)).assumingMemoryBound(to: UInt8.self)
+        let rowBytes = CVPixelBufferGetBytesPerRow(buffer)
+        for y in 0..<30 {
+            for x in 0..<40 { base[y * rowBytes + x] = x < 20 && y < 15 ? 255 : 0 } // top left
+        }
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+
+        // The photo has an edge where the mask does.
+        let size = CGSize(width: 400, height: 300)
+        let guide = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 150, width: 200, height: 150))
+            .composited(over: CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size)))
+        let person = BackgroundRemover.upsample(buffer, guide: guide)
+        #expect(person.extent == guide.extent)
+        let other = CIImage(color: .white).cropped(to: CGRect(x: 300, y: 0, width: 100, height: 60))
+            .composited(over: CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size)))
+        let mask = try BackgroundRemover.materialize(BackgroundRemover.combine(person, other), size: size)
+
+        let out = Fixture.cgImage(mask)
+        #expect(out.width == 400 && out.height == 300)
+        #expect(Fixture.pixel(out, 50, 50).r > 245)    // person, top left
+        #expect(Fixture.pixel(out, 350, 270).r > 245)  // other subject, bottom right
+        #expect(Fixture.pixel(out, 350, 50).r < 10)
+        #expect(Fixture.pixel(out, 50, 250).r < 10)
+    }
+
+    /// Runs the real Vision requests on an image with nobody in it.
+    @Test func visionFindsNoPersonInPlainShapes() throws {
+        let image = try Fixture.load(Fixture.quadrants(width: 640, height: 480))
+        #expect(try BackgroundRemover.mask(for: image.full) == nil)
+    }
+
+    /// A drawn figure is enough for Vision to report a person, which runs every step
+    /// inside the sandboxed app. It says nothing about quality on photos.
+    @Test func visionPipelineRunsWithAFigure() throws {
+        let context = Fixture.bitmap(2000, 1500)
+        context.setFillColor(CGColor(colorSpace: Fixture.sRGB, components: [0.45, 0.65, 0.85, 1])!)
+        context.fill(CGRect(x: 0, y: 0, width: 2000, height: 1500))
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        ("🧍" as NSString).draw(at: NSPoint(x: 100, y: 80),
+                              withAttributes: [.font: NSFont.systemFont(ofSize: 1100)])
+        NSGraphicsContext.current = nil
+        let image = CIImage(cgImage: context.makeImage()!)
+        if let mask = try BackgroundRemover.mask(for: image) {
+            #expect(mask.extent == image.extent)
+        }
     }
 
     @Test func canvasDrawsTheImageUprightWhereAsked() throws {

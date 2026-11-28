@@ -5,6 +5,7 @@ struct ContentView: View {
     let openPanel: () -> Void
     let open: (URL) -> Void
     let export: () -> Void
+    let toggleBackground: () -> Void
 
     static let minimumSize = CGSize(width: 940, height: 660)
 
@@ -16,7 +17,7 @@ struct ContentView: View {
                 canvas
                 Divider()
                 VStack(spacing: 0) {
-                    InspectorView(model: model)
+                    InspectorView(model: model, toggleBackground: toggleBackground)
                     Spacer(minLength: 0)
                 }
             }
@@ -47,7 +48,7 @@ struct ContentView: View {
                 ProgressView().controlSize(.small)
             }
             Button("Export", systemImage: "square.and.arrow.up") { export() }
-                .disabled(model.image == nil || model.isBusy || model.isCropping)
+                .disabled(model.image == nil || model.isBusy || model.isCropping || model.isRemovingBackground)
         }
         .padding(10)
     }

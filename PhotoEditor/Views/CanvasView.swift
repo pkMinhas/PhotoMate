@@ -79,7 +79,8 @@ final class CanvasNSView: MTKView {
             let needed = rect.width / max(model.displaySize.width, 1)
             let available = image.preview.extent.width / image.full.extent.width
             let source = needed <= available ? image.preview : image.full
-            shown = RenderPipeline.render(source, state: model.state, applyCrop: !model.isCropping)
+            shown = RenderPipeline.render(source, state: model.state, mask: model.mask,
+                                          applyCrop: !model.isCropping)
         }
 
         let composed = renderer.compose(shown, in: rect, size: size, background: backgroundColor(),

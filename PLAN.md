@@ -15,7 +15,7 @@
 - For personal use
 
 ### Version 2
-- Background removal (section 9)
+- Background removal (section 8)
 
 ### Not in scope
 Anything not listed above: layers, filters, brushes, text, batch editing, a photo library, cloud features.
@@ -62,6 +62,9 @@ A single window. No tool is hidden in a menu or behind a mode switcher.
 |                                             |  Temperature-o-|
 |                                             |  Tint       -o-|
 |                                             |  [Reset color] |
+|                                             |----------------|
+|                                             | BACKGROUND     |
+|                                             |  [Remove]      |
 +---------------------------------------------+----------------+
 ```
 
@@ -103,14 +106,15 @@ struct EditState: Equatable {
     var angleDegrees: Int          // slider, 1 degree steps
     var cropRect: CGRect           // normalized 0...1
     var color: ColorAdjustments    // one value per slider
+    var backgroundRemoved: Bool    // version 2
 }
 ```
 
-The displayed image is always `render(source, state)`. This makes undo/redo simple and reliable, and avoids quality loss from repeated processing.
+The displayed image is always `render(source, state, mask)`. This makes undo/redo simple and reliable, and avoids quality loss from repeated processing.
 
 ### Render pipeline
 1. Load the source and apply EXIF orientation
-2. Color adjustments: `CIExposureAdjust`, a custom kernel for highlights, shadows, contrast and saturation, then `CITemperatureAndTint`. The kernel exists because `CIToneCurve` clips wide-gamut colors to sRGB
+2. Background mask, if removal is on (version 2), then color adjustments: `CIExposureAdjust`, a custom kernel for highlights, shadows, contrast and saturation, then `CITemperatureAndTint`. The kernel exists because `CIToneCurve` clips wide-gamut colors to sRGB
 3. Rotate (90 degree steps and slider angle)
 4. Crop
 
@@ -123,6 +127,7 @@ The preview renders a screen-sized copy for responsive sliders. Export renders a
 | `EditState` | The edit values |
 | `EditorModel` | Current state, undo/redo, unsaved status |
 | `RenderPipeline` | Builds the Core Image chain |
+| `BackgroundRemover` | Runs Vision off the main thread and builds the mask (version 2) |
 | `CanvasView` | Display, zoom, pan, crop overlay |
 | `InspectorView` | Tool controls |
 | `Exporter` | PNG and JPG writing |
@@ -179,10 +184,7 @@ Undo/redo comes before the tools so that every tool is built on it.
 - **No saved copies:** monitor file system activity (`fs_usage`) through open, drag, edit, export, quit and a forced quit, and check the app's sandbox container afterwards. No image data should appear outside the chosen export file
 - **Performance targets (proposed):** slider preview feels immediate (about 30 fps or better)
 
-## 8. Version 1 to version 2
-Version 1 includes no background removal code or UI. The edit model and render pipeline gain one setting and one step when it is added.
-
-## 9. Version 2: background removal
+## 8. Version 2: background removal
 
 ### Requirements
 - Remove the background only. Anything a person is holding should ideally be kept
@@ -192,18 +194,19 @@ Version 1 includes no background removal code or UI. The edit model and render p
 ### Approach
 Person segmentation alone tends to drop held objects, so combine two on-device Vision results:
 
-1. `GeneratePersonSegmentationRequest` at the `.accurate` quality level finds the people
-2. `GenerateForegroundInstanceMaskRequest` separates the prominent subjects. A held object is often grouped with the person holding it
-3. Keep the foreground instances that overlap a person, and add the person mask to them
+1. `VNGeneratePersonSegmentationRequest` at the `.accurate` quality level finds the people
+2. `VNGenerateForegroundInstanceMaskRequest` separates the prominent subjects. A held object is often grouped with the person holding it
+3. Keep the foreground instances that overlap a person (at least 10% of the instance is a person), and add the person mask to them
 4. Discard all other instances, such as a pet or object standing apart from the people
 
 - Upscale the person mask with `CIEdgePreserveUpsampleFilter` before combining
 - Run on the unedited source, so the mask stays aligned through rotate and crop
 - Keep the mask in memory only
 
-This combination is untested, so version 2 starts by checking it on real photos.
+**Status:** built. Tested with synthetic images only. Quality on real photos, including held objects, is still to be checked.
 
 ### Changes to the app
+- Export is unavailable while removal is processing
 - A Background section in the inspector, with remove and restore and a progress indicator. Removed areas show as a checkerboard
 - `backgroundRemoved` added to `EditState`, each change being one undo step
 - A mask step in the render pipeline, before color adjustments
@@ -212,7 +215,7 @@ This combination is untested, so version 2 starts by checking it on real photos.
 ### Edge cases
 | Case | Behaviour |
 |---|---|
-| No person found | Leave the image unchanged and say no person was detected |
+| No person found (under 0.1% of the image) | Leave the image unchanged and say no person was detected |
 | Processing fails | Show an error, leave the image unchanged |
 | Image changed while processing | Discard the stale result |
 

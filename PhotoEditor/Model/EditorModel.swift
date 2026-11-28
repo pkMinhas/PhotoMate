@@ -1,4 +1,4 @@
-import CoreGraphics
+import CoreImage
 import Foundation
 import Observation
 
@@ -19,6 +19,13 @@ final class EditorModel {
     var viewSize = CGSize.zero
 
     var isBusy = false
+    private(set) var isRemovingBackground = false
+
+    /// Background removal mask for the current image, kept so undo and redo are instant.
+    @ObservationIgnored private(set) var mask: CIImage?
+    /// Changes with every loaded image, to spot results that arrive too late.
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private let findMask: @Sendable (CIImage) throws -> CIImage?
 
     @ObservationIgnored let undoManager = UndoManager()
     /// Bumped whenever the history changes, so views re-read canUndo and canRedo.
@@ -26,7 +33,8 @@ final class EditorModel {
     @ObservationIgnored private var interaction: (start: EditState, name: String)?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
-    init() {
+    init(findMask: @escaping @Sendable (CIImage) throws -> CIImage? = { try BackgroundRemover.mask(for: $0) }) {
+        self.findMask = findMask
         undoManager.groupsByEvent = false
         let names: [Notification.Name] = [.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange,
                                           .NSUndoManagerDidCloseUndoGroup]
@@ -58,6 +66,9 @@ final class EditorModel {
 
     func load(_ newImage: LoadedImage) {
         image = newImage
+        generation += 1
+        mask = nil
+        isRemovingBackground = false
         state = EditState()
         exportedState = EditState()
         interaction = nil
@@ -141,6 +152,44 @@ final class EditorModel {
         state = previous
         register(current, name: name)
         fit()
+    }
+
+    // MARK: - Background
+
+    /// Removes the background, or restores it. Returns a message when removal was not possible.
+    func toggleBackground() async -> String? {
+        guard let image, !isRemovingBackground else { return nil }
+        if state.backgroundRemoved {
+            setBackgroundRemoved(false, name: "Restore Background")
+            return nil
+        }
+        if mask == nil {
+            isRemovingBackground = true
+            let started = generation
+            let source = image.full
+            let find = findMask
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try find(source) }
+            }.value
+            // Another image was opened meanwhile.
+            guard started == generation else { return nil }
+            isRemovingBackground = false
+            switch result {
+            case .success(let found?): mask = found
+            case .success(nil): return "No person was detected, so the image is unchanged."
+            case .failure(let error): return error.localizedDescription
+            }
+        }
+        setBackgroundRemoved(true, name: "Remove Background")
+        return nil
+    }
+
+    /// Its own undo step, even if a slider is being dragged when the result arrives.
+    private func setBackgroundRemoved(_ removed: Bool, name: String) {
+        let dragging = interaction?.name
+        endInteraction()
+        edit(name) { $0.backgroundRemoved = removed }
+        if let dragging { beginInteraction(dragging) }
     }
 
     // MARK: - Crop

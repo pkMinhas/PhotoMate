@@ -4,13 +4,31 @@ import CoreImage.CIFilterBuiltins
 /// Turns a source image and edit settings into the image to show or export.
 /// Input and output extents start at the origin.
 enum RenderPipeline {
-    static func render(_ source: CIImage, state: EditState, applyCrop: Bool = true) -> CIImage {
-        var image = adjustColor(source, state.color)
+    /// - Parameter mask: the background removal mask, at any resolution. Used only when
+    ///   the state asks for removal.
+    static func render(_ source: CIImage, state: EditState, mask: CIImage? = nil,
+                       applyCrop: Bool = true) -> CIImage {
+        var image = source
+        if state.backgroundRemoved, let mask {
+            image = removeBackground(image, mask: mask)
+        }
+        image = adjustColor(image, state.color)
         image = rotate(image, quarterTurns: state.quarterTurns, angleDegrees: state.angleDegrees)
         if applyCrop, state.cropRect != EditState.fullCrop {
             image = crop(image, to: state.cropRect)
         }
         return image
+    }
+
+    /// Makes everything the mask leaves black transparent.
+    static func removeBackground(_ source: CIImage, mask: CIImage) -> CIImage {
+        let filter = CIFilter.blendWithRedMask()
+        filter.inputImage = source
+        filter.backgroundImage = CIImage.empty()
+        filter.maskImage = mask.transformed(by: CGAffineTransform(
+            scaleX: source.extent.width / mask.extent.width,
+            y: source.extent.height / mask.extent.height))
+        return filter.outputImage?.cropped(to: source.extent) ?? source
     }
 
     static func adjustColor(_ source: CIImage, _ color: ColorAdjustments) -> CIImage {
