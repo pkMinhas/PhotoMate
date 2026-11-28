@@ -98,6 +98,12 @@ struct EditorModelTests {
         delegate.model.markExported(delegate.model.state) // so quitting the test host does not prompt
     }
 
+    @Test func commandSIsExport() throws {
+        let items = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items) ?? []
+        let item = try #require(items.first { $0.keyEquivalent == "s" && $0.keyEquivalentModifierMask == .command })
+        #expect(item.action == #selector(AppDelegate.exportImage(_:)))
+    }
+
     @Test func newEditClearsRedo() throws {
         let model = try loaded()
         model.rotate(clockwise: true)

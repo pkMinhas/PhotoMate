@@ -85,7 +85,7 @@ The inspector must fit without scrolling at the minimum window size, so that eve
 |---|---|
 | Open | Cmd+O |
 | Undo / Redo | Cmd+Z / Shift+Cmd+Z |
-| Export | Cmd+E |
+| Export | Cmd+S |
 | Zoom in / out / fit | Cmd+= / Cmd+- / Cmd+0 |
 
 ### Protecting work

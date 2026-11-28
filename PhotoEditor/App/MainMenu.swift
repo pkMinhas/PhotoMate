@@ -32,7 +32,7 @@ enum MainMenu {
         ])
         menu("File", [
             item("Open…", #selector(AppDelegate.openDocument(_:)), "o", target: target),
-            item("Export…", #selector(AppDelegate.exportImage(_:)), "e", target: target),
+            item("Export…", #selector(AppDelegate.exportImage(_:)), "s", target: target),
             .separator(),
             item("Close", #selector(NSWindow.performClose(_:)), "w"),
         ])
