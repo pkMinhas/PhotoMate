@@ -21,14 +21,14 @@ enum MainMenu {
             return item
         }
 
-        menu("Photo Editor", [
-            item("About Photo Editor", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+        menu("PhotoMate", [
+            item("About PhotoMate", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(),
-            item("Hide Photo Editor", #selector(NSApplication.hide(_:)), "h"),
+            item("Hide PhotoMate", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             item("Show All", #selector(NSApplication.unhideAllApplications(_:))),
             .separator(),
-            item("Quit Photo Editor", #selector(NSApplication.terminate(_:)), "q"),
+            item("Quit PhotoMate", #selector(NSApplication.terminate(_:)), "q"),
         ])
         menu("File", [
             item("Open…", #selector(AppDelegate.openDocument(_:)), "o", target: target),

@@ -4,7 +4,7 @@ import ImageIO
 import Metal
 import Testing
 import UniformTypeIdentifiers
-@testable import PhotoEditor
+@testable import PhotoMate
 
 struct ImagingTests {
     private func render(_ image: LoadedImage, _ state: EditState) -> CGImage {

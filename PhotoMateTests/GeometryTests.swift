@@ -1,6 +1,6 @@
 import CoreGraphics
 import Testing
-@testable import PhotoEditor
+@testable import PhotoMate
 
 struct GeometryTests {
     @Test func frameSizeSwapsOnQuarterTurns() {

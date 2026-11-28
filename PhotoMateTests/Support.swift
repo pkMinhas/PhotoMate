@@ -1,7 +1,7 @@
 import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
-@testable import PhotoEditor
+@testable import PhotoMate
 
 /// Synthetic images only; no real photos are used.
 enum Fixture {

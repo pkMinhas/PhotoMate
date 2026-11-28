@@ -2,7 +2,7 @@ import AppKit
 import CoreImage
 import SwiftUI
 import Testing
-@testable import PhotoEditor
+@testable import PhotoMate
 
 @MainActor
 struct EditorModelTests {

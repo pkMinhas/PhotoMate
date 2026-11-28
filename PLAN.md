@@ -1,4 +1,4 @@
-# Photo Editor for macOS - Plan
+# PhotoMate for macOS - Plan
 
 ## 1. Scope
 

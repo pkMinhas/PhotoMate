@@ -22,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                                export: { [weak self] in self?.exportImage(nil) },
                                toggleBackground: { [weak self] in self?.toggleBackground() })
         window = NSWindow(contentViewController: NSHostingController(rootView: root))
-        window.title = "Photo Editor"
+        window.title = "PhotoMate"
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.contentMinSize = ContentView.minimumSize
         window.setContentSize(NSSize(width: 1180, height: 760))
