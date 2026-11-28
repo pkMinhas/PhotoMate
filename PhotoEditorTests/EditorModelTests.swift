@@ -149,6 +149,10 @@ struct EditorModelTests {
         #expect(model.mask == nil && model.state == EditState() && !model.isRemovingBackground)
     }
 
+    @Test func metadataIsNotKeptUnlessAsked() {
+        #expect(!ExportOptions().keepMetadata)
+    }
+
     @Test func newEditClearsRedo() throws {
         let model = try loaded()
         model.rotate(clockwise: true)

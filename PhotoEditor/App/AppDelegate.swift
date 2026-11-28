@@ -115,11 +115,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             withExtendedLifetime(guardSource) {}
             guard let self, response == .OK, let url = panel.url else { return }
             panel.orderOut(nil)
-            write(image, to: url, format: options.format, quality: options.quality / 100)
+            write(image, to: url, format: options.format, quality: options.quality / 100,
+                  keepMetadata: options.keepMetadata)
         }
     }
 
-    private func write(_ image: LoadedImage, to url: URL, format: ExportFormat, quality: Double) {
+    private func write(_ image: LoadedImage, to url: URL, format: ExportFormat, quality: Double,
+                       keepMetadata: Bool) {
         let state = model.state
         let mask = model.mask
         model.isBusy = true
@@ -127,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let result = await Task.detached(priority: .userInitiated) {
                 Result {
                     let data = try Exporter.encode(image, state: state, mask: mask, format: format,
-                                                   quality: quality)
+                                                   quality: quality, keepMetadata: keepMetadata)
                     try Exporter.write(data, to: url, source: image.url)
                 }
             }.value

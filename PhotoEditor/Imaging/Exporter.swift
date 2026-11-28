@@ -25,7 +25,7 @@ enum ExportError: LocalizedError {
 enum Exporter {
     /// Encodes the edited image in memory.
     static func encode(_ image: LoadedImage, state: EditState, mask: CIImage? = nil, format: ExportFormat,
-                       quality: Double) throws -> Data {
+                       quality: Double, keepMetadata: Bool = false) throws -> Data {
         // Never export the background when the edits say it is removed.
         if state.backgroundRemoved && mask == nil { throw ExportError.renderFailed }
         var output = RenderPipeline.render(image.full, state: state, mask: mask)
@@ -45,7 +45,7 @@ enum Exporter {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, format.type.identifier as CFString, 1, nil)
         else { throw ExportError.renderFailed }
-        var properties = image.metadata.properties
+        var properties = keepMetadata ? image.metadata.properties : [:]
         if format == .jpeg {
             properties[kCGImageDestinationLossyCompressionQuality] = quality
         }

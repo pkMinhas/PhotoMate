@@ -2,30 +2,36 @@ import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Camera metadata carried over to exports. Location is never collected.
+/// EXIF data that an export may carry over. Location is never collected: the GPS and IPTC
+/// blocks are not read, and neither are maker notes or free-text fields that could hold a place.
 struct ImageMetadata: @unchecked Sendable {
     let properties: [CFString: Any]
 
     init(sourceProperties: [CFString: Any]) {
-        let wanted: [CFString: [CFString]] = [
-            kCGImagePropertyExifDictionary: [
-                kCGImagePropertyExifDateTimeOriginal, kCGImagePropertyExifDateTimeDigitized,
-                kCGImagePropertyExifExposureTime, kCGImagePropertyExifFNumber,
-                kCGImagePropertyExifISOSpeedRatings, kCGImagePropertyExifFocalLength,
-                kCGImagePropertyExifFocalLenIn35mmFilm, kCGImagePropertyExifLensMake,
-                kCGImagePropertyExifLensModel, kCGImagePropertyExifFlash,
-            ],
-            kCGImagePropertyTIFFDictionary: [
-                kCGImagePropertyTIFFMake, kCGImagePropertyTIFFModel, kCGImagePropertyTIFFDateTime,
-                kCGImagePropertyTIFFArtist, kCGImagePropertyTIFFCopyright,
-            ],
-        ]
         var result: [CFString: Any] = [:]
-        for (dictionaryKey, keys) in wanted {
-            guard let dictionary = sourceProperties[dictionaryKey] as? [CFString: Any] else { continue }
-            let kept = dictionary.filter { keys.contains($0.key) }
-            if !kept.isEmpty { result[dictionaryKey] = kept }
+
+        if let exif = sourceProperties[kCGImagePropertyExifDictionary] as? [CFString: Any] {
+            // Left out: private or free-form data, and values that editing makes wrong.
+            let excluded: Set<CFString> = [
+                kCGImagePropertyExifMakerNote, kCGImagePropertyExifUserComment,
+                kCGImagePropertyExifPixelXDimension, kCGImagePropertyExifPixelYDimension,
+                kCGImagePropertyExifSubjectArea, kCGImagePropertyExifSubjectLocation,
+                kCGImagePropertyExifColorSpace, kCGImagePropertyExifComponentsConfiguration,
+                kCGImagePropertyExifCompressedBitsPerPixel,
+            ]
+            let kept = exif.filter { !excluded.contains($0.key) }
+            if !kept.isEmpty { result[kCGImagePropertyExifDictionary] = kept }
         }
+
+        if let tiff = sourceProperties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+            let wanted: Set<CFString> = [
+                kCGImagePropertyTIFFMake, kCGImagePropertyTIFFModel, kCGImagePropertyTIFFSoftware,
+                kCGImagePropertyTIFFDateTime, kCGImagePropertyTIFFArtist, kCGImagePropertyTIFFCopyright,
+            ]
+            let kept = tiff.filter { wanted.contains($0.key) }
+            if !kept.isEmpty { result[kCGImagePropertyTIFFDictionary] = kept }
+        }
+
         properties = result
     }
 }

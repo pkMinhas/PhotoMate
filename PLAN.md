@@ -160,7 +160,8 @@ This covers what the app writes. macOS can still move app memory to disk (swap o
 - PNG keeps any transparency in the source image. JPG fills transparent areas with white **(proposed)**
 - JPG quality slider **(proposed)**
 - Preserve the source color profile, such as Display P3 **(proposed)**
-- Copy basic metadata but drop location data **(proposed)**
+- The save dialog has a "Keep EXIF metadata" checkbox, off by default. When off, no camera or capture details are written
+- Location data is always removed. Maker notes and free-text fields are also left out, since they could hold a place
 
 ## 6. Milestones (version 1)
 

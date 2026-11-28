@@ -107,24 +107,40 @@ struct ImagingTests {
         #expect(Fixture.pixel(jpg.0, 16, 16).near(255, 255, 255))
     }
 
-    @Test(arguments: [ExportFormat.png, .jpeg])
-    func exportAppliesEditsKeepsCameraDataAndDropsLocation(format: ExportFormat) throws {
+    @Test(arguments: [ExportFormat.png, .jpeg], [true, false])
+    func exportKeepsExifOnlyWhenAskedAndNeverLocation(format: ExportFormat, keep: Bool) throws {
         let image = try Fixture.load(Fixture.quadrants(), type: .jpeg, properties: [
             kCGImagePropertyOrientation: 6,
-            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "TestCam"],
+            kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFModel: "TestCam",
+                                             kCGImagePropertyTIFFImageDescription: "At home"],
+            kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: "2026:01:02 03:04:05",
+                                             kCGImagePropertyExifExposureBiasValue: 0.5,
+                                             kCGImagePropertyExifUserComment: "Near the lake"],
             kCGImagePropertyGPSDictionary: [kCGImagePropertyGPSLatitude: 12.5,
                                             kCGImagePropertyGPSLatitudeRef: "N"],
             kCGImagePropertyIPTCDictionary: [kCGImagePropertyIPTCCity: "Somewhere"],
         ])
         var state = EditState()
         state.cropRect = CGRect(x: 0, y: 0, width: 0.5, height: 0.5)
-        let (out, properties, _) = Fixture.decode(try Exporter.encode(image, state: state, format: format, quality: 0.9))
+        let data = try Exporter.encode(image, state: state, format: format, quality: 0.9, keepMetadata: keep)
+        let (out, properties, _) = Fixture.decode(data)
         #expect(out.width == 20 && out.height == 40)
+        #expect((properties[kCGImagePropertyOrientation] as? Int ?? 1) == 1)
+
+        let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        #expect(tiff?[kCGImagePropertyTIFFModel] as? String == (keep ? "TestCam" : nil))
+        #expect(exif?[kCGImagePropertyExifDateTimeOriginal] as? String == (keep ? "2026:01:02 03:04:05" : nil))
+        #expect((exif?[kCGImagePropertyExifExposureBiasValue] != nil) == keep)
+
+        // Never, whatever the setting.
         #expect(properties[kCGImagePropertyGPSDictionary] == nil)
         #expect((properties[kCGImagePropertyIPTCDictionary] as? [CFString: Any])?[kCGImagePropertyIPTCCity] == nil)
-        #expect((properties[kCGImagePropertyOrientation] as? Int ?? 1) == 1)
-        let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
-        #expect(tiff?[kCGImagePropertyTIFFModel] as? String == "TestCam")
+        #expect(exif?[kCGImagePropertyExifUserComment] == nil)
+        #expect(tiff?[kCGImagePropertyTIFFImageDescription] == nil)
+        for text in ["Somewhere", "Near the lake", "At home"] {
+            #expect(data.range(of: Data(text.utf8)) == nil, "\(text)")
+        }
     }
 
     @Test func toneKernelCompiles() {

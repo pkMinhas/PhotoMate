@@ -8,6 +8,7 @@ final class ExportOptions {
         didSet { formatChanged(format) }
     }
     var quality = 90.0
+    var keepMetadata = false
     @ObservationIgnored var formatChanged: (ExportFormat) -> Void = { _ in }
 }
 
@@ -27,6 +28,10 @@ struct ExportOptionsView: View {
                 Text("\(Int(options.quality))").monospacedDigit().frame(width: 30, alignment: .trailing)
             }
             .disabled(options.format != .jpeg)
+            Toggle("Keep EXIF metadata", isOn: $options.keepMetadata)
+            Text("Camera, lens and capture date details. Location is always removed.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             if hasTransparency {
                 Text("JPG has no transparency. Transparent areas are filled with white.")
                     .font(.caption)
