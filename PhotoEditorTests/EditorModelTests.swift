@@ -153,6 +153,26 @@ struct EditorModelTests {
         #expect(!ExportOptions().keepMetadata)
     }
 
+    @Test func filterAndGrainUndoSeparately() throws {
+        let model = try loaded()
+        model.setFilter(.sepia)
+        model.beginInteraction("Grain")
+        for value in 1...40 { model.edit("Grain") { $0.grain = value } }
+        model.endInteraction()
+        model.resetColor()
+        #expect(model.state.filter == .sepia && model.state.grain == 40)
+        model.undo()
+        #expect(model.state.grain == 0 && model.state.filter == .sepia)
+        model.undo()
+        #expect(model.state == EditState() && !model.canUndo)
+    }
+
+    @Test func filterBarFitsBelowTheImageAtTheMinimumWindowSize() throws {
+        let view = NSHostingView(rootView: FilterBar(model: try loaded()).fixedSize())
+        let available = ContentView.minimumSize.width - InspectorView.width - 1
+        #expect(view.fittingSize.width <= available, "\(view.fittingSize)")
+    }
+
     @Test func newEditClearsRedo() throws {
         let model = try loaded()
         model.rotate(clockwise: true)

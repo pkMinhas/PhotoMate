@@ -14,7 +14,11 @@ struct ContentView: View {
             toolbar
             Divider()
             HStack(spacing: 0) {
-                canvas
+                VStack(spacing: 0) {
+                    canvas
+                    Divider()
+                    FilterBar(model: model)
+                }
                 Divider()
                 VStack(spacing: 0) {
                     InspectorView(model: model, toggleBackground: toggleBackground)

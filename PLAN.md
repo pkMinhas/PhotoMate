@@ -17,8 +17,11 @@
 ### Version 2
 - Background removal (section 8)
 
+### Added later
+- Built-in filters (B&W, film looks and others) and grain with an intensity slider
+
 ### Not in scope
-Anything not listed above: layers, filters, brushes, text, batch editing, a photo library, cloud features.
+Anything not listed above: layers, brushes, text, batch editing, a photo library, cloud features.
 
 Items marked **(proposed)** below are my suggestions, not stated requirements.
 
@@ -83,6 +86,13 @@ The inspector must fit without scrolling at the minimum window size, so that eve
 - **Rotate:** 90 degrees left and right, plus an angle slider in 1 degree steps. Slider range -45 to +45 degrees, which with the 90 degree buttons covers any angle **(proposed)**. The image is trimmed automatically so no empty corners show **(proposed)**.
 - **Color:** the sliders shown above, with live preview. Double-click a slider to reset it.
 
+### Filters and grain
+A strip below the image, so that every tool stays visible.
+
+- **Filters:** Original, B&W, Noir, Sepia, Warm Film, Cool Film, Faded, Vivid. One at a time, applied after the color sliders
+- **Grain:** intensity slider from 0 to 100. Applied last, sized relative to the photo so the preview matches the export
+- Choosing a filter is one undo step, as is one drag of the grain slider
+
 ### Shortcuts
 | Action | Shortcut |
 |---|---|
@@ -107,6 +117,8 @@ struct EditState: Equatable {
     var cropRect: CGRect           // normalized 0...1
     var color: ColorAdjustments    // one value per slider
     var backgroundRemoved: Bool    // version 2
+    var filter: PhotoFilter        // one built-in look
+    var grain: Int                 // 0...100
 }
 ```
 

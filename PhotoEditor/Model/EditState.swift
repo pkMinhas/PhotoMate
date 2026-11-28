@@ -23,8 +23,12 @@ struct EditState: Equatable, Sendable {
     var cropRect = EditState.fullCrop
     var color = ColorAdjustments()
     var backgroundRemoved = false
+    var filter = PhotoFilter.original
+    /// Film grain intensity.
+    var grain = 0
 
     static let angleRange = -45...45
+    static let grainRange = 0...100
     static let fullCrop = CGRect(x: 0, y: 0, width: 1, height: 1)
 
     mutating func rotate(clockwise: Bool) {

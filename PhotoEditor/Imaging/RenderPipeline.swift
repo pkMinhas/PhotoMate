@@ -13,11 +13,14 @@ enum RenderPipeline {
             image = removeBackground(image, mask: mask)
         }
         image = adjustColor(image, state.color)
+        image = LookKernels.apply(state.filter, to: image)
         image = rotate(image, quarterTurns: state.quarterTurns, angleDegrees: state.angleDegrees)
         if applyCrop, state.cropRect != EditState.fullCrop {
             image = crop(image, to: state.cropRect)
         }
-        return image
+        // Last, so that grain is never resampled by rotation.
+        return LookKernels.grain(image, intensity: state.grain,
+                                 sourceLongSide: max(source.extent.width, source.extent.height))
     }
 
     /// Makes everything the mask leaves black transparent.

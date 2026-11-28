@@ -154,6 +154,11 @@ final class EditorModel {
         fit()
     }
 
+    func setFilter(_ filter: PhotoFilter) {
+        endInteraction()
+        edit("Filter") { $0.filter = filter }
+    }
+
     // MARK: - Background
 
     /// Removes the background, or restores it. Returns a message when removal was not possible.

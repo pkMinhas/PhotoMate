@@ -327,6 +327,98 @@ struct ImagingTests {
         }
     }
 
+    private func color(_ image: LoadedImage, filter: PhotoFilter, at x: Int, _ y: Int) -> Fixture.Pixel {
+        var state = EditState()
+        state.filter = filter
+        return Fixture.pixel(render(image, state), x, y)
+    }
+
+    @Test func lookKernelsCompile() {
+        #expect(LookKernels.isAvailable)
+    }
+
+    @Test func everyFilterLooksDifferent() throws {
+        let image = try Fixture.load(Fixture.quadrants())
+        let gray = try Fixture.load(Fixture.solid(0.3))
+        let results = PhotoFilter.allCases.map { filter in
+            [color(image, filter: filter, at: 10, 10), color(image, filter: filter, at: 70, 10),
+             color(gray, filter: filter, at: 5, 5)]
+        }
+        for i in results.indices {
+            for j in results.indices where i < j {
+                #expect(results[i] != results[j], "\(PhotoFilter.allCases[i]) \(PhotoFilter.allCases[j])")
+            }
+        }
+    }
+
+    @Test(arguments: [PhotoFilter.blackAndWhite, .noir])
+    func monochromeFiltersLeaveNoColor(filter: PhotoFilter) throws {
+        let image = try Fixture.load(Fixture.quadrants())
+        for (x, y) in [(10, 10), (70, 10), (10, 30)] {
+            let p = color(image, filter: filter, at: x, y)
+            #expect(abs(p.r - p.g) <= 2 && abs(p.g - p.b) <= 2, "\(p)")
+        }
+    }
+
+    @Test func toneFiltersTintAsNamed() throws {
+        let gray = try Fixture.load(Fixture.solid(0.6))
+        let sepia = color(gray, filter: .sepia, at: 5, 5)
+        #expect(sepia.r > sepia.g && sepia.g > sepia.b)
+        let warm = color(gray, filter: .warmFilm, at: 5, 5)
+        #expect(warm.r > warm.b + 8)
+        let cool = color(gray, filter: .coolFilm, at: 5, 5)
+        #expect(cool.b > cool.r + 5)
+    }
+
+    /// Average and spread of the green channel.
+    private func statistics(_ image: CGImage) -> (mean: Double, spread: Double) {
+        let values = stride(from: 0, to: image.height, by: 3).flatMap { y in
+            stride(from: 0, to: image.width, by: 3).map { x in Double(Fixture.pixel(image, x, y).g) }
+        }
+        let mean = values.reduce(0, +) / Double(values.count)
+        return (mean, (values.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(values.count)).squareRoot())
+    }
+
+    @Test func grainGrowsWithIntensityAndKeepsBrightness() throws {
+        let image = try Fixture.load(Fixture.solid(0.5, width: 90, height: 90))
+        var spreads: [Double] = []
+        for intensity in [0, 30, 100] {
+            var state = EditState()
+            state.grain = intensity
+            let result = statistics(render(image, state))
+            #expect(abs(result.mean - 128) < 5)
+            spreads.append(result.spread)
+        }
+        #expect(spreads[0] < 0.5)
+        #expect(spreads[1] > 3 && spreads[2] > spreads[1] * 2, "\(spreads)")
+    }
+
+    @Test func grainIsRepeatableAndLeavesTransparencyAlone() throws {
+        var state = EditState()
+        state.grain = 100
+        let clear = try Fixture.load(Fixture.solid(0, alpha: 0))
+        #expect(Fixture.pixel(render(clear, state), 7, 7).a == 0)
+        let gray = try Fixture.load(Fixture.solid(0.5))
+        let first = render(gray, state), second = render(gray, state)
+        for x in 0..<32 { #expect(Fixture.pixel(first, x, 9) == Fixture.pixel(second, x, 9)) }
+    }
+
+    /// The preview copy is smaller than the export; grain must scale with it.
+    @Test func grainPatternMatchesBetweenSizes() throws {
+        let large = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5))
+            .cropped(to: CGRect(x: 0, y: 0, width: 8000, height: 400))
+        let small = large.cropped(to: CGRect(x: 0, y: 0, width: 4000, height: 200))
+        var state = EditState()
+        state.grain = 100
+        let full = RenderPipeline.render(large, state: state)
+        let half = RenderPipeline.render(small, state: state)
+        let shrunk = full.transformed(by: CGAffineTransform(scaleX: 0.5, y: 0.5))
+        let region = CGRect(x: 0, y: 0, width: 60, height: 60)
+        let a = Fixture.cgImage(half.cropped(to: region)), b = Fixture.cgImage(shrunk.cropped(to: region))
+        let difference = (5..<55).map { Double(abs(Fixture.pixel(a, $0, 20).g - Fixture.pixel(b, $0, 20).g)) }
+        #expect(difference.reduce(0, +) / 50 < statistics(a).spread / 2)
+    }
+
     @Test func canvasDrawsTheImageUprightWhereAsked() throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let queue = try #require(device.makeCommandQueue())
