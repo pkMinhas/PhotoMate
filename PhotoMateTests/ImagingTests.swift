@@ -204,6 +204,36 @@ struct ImagingTests {
                 == ["link.png", "out.png", "photo.png"])
     }
 
+    @Test func overwriteOriginalReplacesTheSource() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func files() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() }
+
+        let jpg = folder.appendingPathComponent("a.JPEG")
+        try Data("original".utf8).write(to: jpg)
+        #expect(Exporter.overwriteTarget(for: jpg, format: .jpeg) == jpg)
+        try Exporter.replaceOriginal(Data("new".utf8), source: jpg, target: jpg)
+        #expect(try Data(contentsOf: jpg) == Data("new".utf8))
+
+        let heic = folder.appendingPathComponent("b.heic")
+        try Data("original".utf8).write(to: heic)
+        let png = Exporter.overwriteTarget(for: heic, format: .png)
+        #expect(png.lastPathComponent == "b.png")
+        try Exporter.replaceOriginal(Data("new".utf8), source: heic, target: png)
+        #expect(try files() == ["a.JPEG", "b.png"])
+
+        // Another file already using the new name is left alone, and so is the original.
+        let tiff = folder.appendingPathComponent("c.tiff")
+        let taken = folder.appendingPathComponent("c.jpg")
+        try Data("original".utf8).write(to: tiff)
+        try Data("other".utf8).write(to: taken)
+        #expect(Exporter.overwriteTarget(for: tiff, format: .jpeg) == taken)
+        #expect(throws: ExportError.self) { try Exporter.replaceOriginal(Data("new".utf8), source: tiff, target: taken) }
+        #expect(try files() == ["a.JPEG", "b.png", "c.jpg", "c.tiff"])
+        #expect(try Data(contentsOf: taken) == Data("other".utf8))
+    }
+
     /// A mask that keeps only the top left quadrant of an 80 by 40 image.
     private func topLeftMask() throws -> CIImage {
         let white = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 20, width: 40, height: 20))

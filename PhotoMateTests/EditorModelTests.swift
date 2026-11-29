@@ -105,6 +105,12 @@ struct EditorModelTests {
         #expect(item.action == #selector(AppDelegate.exportImage(_:)))
     }
 
+    @Test func commandShiftSIsOverwriteOriginal() throws {
+        let items = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items) ?? []
+        let item = try #require(items.first { $0.action == #selector(AppDelegate.overwriteOriginal(_:)) })
+        #expect(item.keyEquivalent == "S" && item.keyEquivalentModifierMask == [.command, .shift])
+    }
+
     private func modelWithMask(_ find: @escaping @Sendable (CIImage) throws -> CIImage?) throws -> EditorModel {
         let model = EditorModel(findMask: find)
         model.load(try Fixture.load(Fixture.quadrants()))

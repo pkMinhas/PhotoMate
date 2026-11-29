@@ -12,12 +12,13 @@ enum ExportFormat: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum ExportError: LocalizedError {
-    case renderFailed, overwritesSource
+    case renderFailed, overwritesSource, targetExists(String)
 
     var errorDescription: String? {
         switch self {
         case .renderFailed: "The image could not be exported."
         case .overwritesSource: "The original photo cannot be replaced. Choose a different name or folder."
+        case .targetExists(let name): "A different file named \(name) already exists in this folder."
         }
     }
 }
@@ -72,5 +73,50 @@ enum Exporter {
         }
         guard let first = identifier(a), let second = identifier(b) else { return false }
         return first.isEqual(second)
+    }
+
+    // MARK: - Overwrite original
+
+    /// PNG when the edited image has transparency, JPG otherwise.
+    static func overwriteFormat(_ image: LoadedImage, state: EditState) -> ExportFormat {
+        image.hasAlpha || state.backgroundRemoved ? .png : .jpeg
+    }
+
+    /// The original's own path when it already has the right type, otherwise its name with the new extension.
+    static func overwriteTarget(for source: URL, format: ExportFormat) -> URL {
+        let ext = source.pathExtension.lowercased()
+        let matches = format == .png ? ext == "png" : ext == "jpg" || ext == "jpeg"
+        return matches ? source : source.deletingPathExtension().appendingPathExtension(format.fileExtension)
+    }
+
+    /// Saves the edited image in place of the original. A file with a new name is written
+    /// before the original is deleted, so a failure never leaves neither.
+    static func replaceOriginal(_ data: Data, source: URL, target: URL) throws {
+        if isSameFile(target, source) {
+            try data.write(to: source, options: [])
+            return
+        }
+        if FileManager.default.fileExists(atPath: target.path) {
+            throw ExportError.targetExists(target.lastPathComponent)
+        }
+        try data.write(to: target, options: .withoutOverwriting)
+        do {
+            try FileManager.default.removeItem(at: source)
+        } catch {
+            try? FileManager.default.removeItem(at: target)
+            throw error
+        }
+    }
+
+    /// The sandbox refused access, which asking for the folder can fix.
+    static func isPermissionError(_ error: Error) -> Bool {
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain,
+           [CocoaError.fileWriteNoPermission.rawValue, CocoaError.fileReadNoPermission.rawValue].contains(error.code) {
+            return true
+        }
+        if error.domain == NSPOSIXErrorDomain, [EPERM, EACCES].contains(Int32(error.code)) { return true }
+        if let underlying = error.userInfo[NSUnderlyingErrorKey] as? Error { return isPermissionError(underlying) }
+        return false
     }
 }

@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                                openPanel: { [weak self] in self?.openDocument(nil) },
                                open: { [weak self] url in self?.open(url) },
                                export: { [weak self] in self?.exportImage(nil) },
+                               overwrite: { [weak self] in self?.overwriteOriginal(nil) },
                                toggleBackground: { [weak self] in self?.toggleBackground() })
         window = NSWindow(contentViewController: NSHostingController(rootView: root))
         window.title = "PhotoMate"
@@ -141,6 +142,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    /// Saves the edits in place of the original, without metadata, and deletes the original.
+    @objc func overwriteOriginal(_ sender: Any?) {
+        guard let image = model.image, !model.isBusy, !model.isCropping, !model.isRemovingBackground,
+              window.attachedSheet == nil
+        else { return }
+        let state = model.state
+        let mask = model.mask
+        let format = Exporter.overwriteFormat(image, state: state)
+        let source = image.url
+        let target = Exporter.overwriteTarget(for: source, format: format)
+        model.isBusy = true
+        Task {
+            let encoded = await Task.detached(priority: .userInitiated) {
+                Result { try Exporter.encode(image, state: state, mask: mask, format: format, quality: 0.9) }
+            }.value
+            switch encoded {
+            case .success(let data):
+                replace(source, with: data, at: target, state: state, askedForFolder: false)
+            case .failure(let error):
+                model.isBusy = false
+                show(error, title: "Overwrite failed")
+            }
+        }
+    }
+
+    private func replace(_ source: URL, with data: Data, at target: URL, state: EditState, askedForFolder: Bool) {
+        model.isBusy = true
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try Exporter.replaceOriginal(data, source: source, target: target) }
+            }.value
+            model.isBusy = false
+            switch result {
+            case .success:
+                guard model.image?.url == source else { return }
+                model.moveSource(to: target)
+                model.markExported(state)
+                window.title = target.lastPathComponent
+                model.showToast("Original overwritten: \(target.lastPathComponent)")
+            case .failure(let error) where !askedForFolder && Exporter.isPermissionError(error):
+                // The sandbox only grants the opened file. A new name or deleting needs its folder.
+                requestFolderAccess(for: source, target: target) { [weak self] granted in
+                    guard granted else { return }
+                    self?.replace(source, with: data, at: target, state: state, askedForFolder: true)
+                }
+            case .failure(let error):
+                show(error, title: "Overwrite failed")
+            }
+        }
+    }
+
+    private func requestFolderAccess(for source: URL, target: URL, completion: @escaping (Bool) -> Void) {
+        let folder = source.deletingLastPathComponent()
+        let panel = NSOpenPanel()
+        panel.directoryURL = folder
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Allow"
+        panel.message = "To save \(target.lastPathComponent) and delete \(source.lastPathComponent), "
+            + "PhotoMate needs access to the folder \"\(folder.lastPathComponent)\"."
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url else { return completion(false) }
+            panel.orderOut(nil)
+            guard Exporter.isSameFile(url, folder) else {
+                self?.showSheet(title: "Overwrite failed",
+                                message: "Choose the folder \"\(folder.lastPathComponent)\" that holds the original.")
+                return completion(false)
+            }
+            completion(true)
+        }
+    }
+
     // Not left to the responder chain: the window does not reliably adopt the model's undo manager.
     @objc func undoEdit(_ sender: Any?) {
         if let text = textUndoManager { text.undo() } else if window.attachedSheet == nil { model.undo() }
@@ -173,7 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(redoEdit(_:)):
             textUndoManager?.canRedo ?? (model.canRedo && !model.isBusy && window.attachedSheet == nil)
         case #selector(openDocument(_:)): !model.isBusy
-        case #selector(exportImage(_:)):
+        case #selector(exportImage(_:)), #selector(overwriteOriginal(_:)):
             model.image != nil && !model.isBusy && !model.isCropping && !model.isRemovingBackground
         case #selector(zoomIn(_:)), #selector(zoomOut(_:)), #selector(zoomToFit(_:)):
             model.image != nil && !model.isCropping

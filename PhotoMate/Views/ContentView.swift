@@ -5,6 +5,7 @@ struct ContentView: View {
     let openPanel: () -> Void
     let open: (URL) -> Void
     let export: () -> Void
+    let overwrite: () -> Void
     let toggleBackground: () -> Void
 
     static let minimumSize = CGSize(width: 940, height: 660)
@@ -51,8 +52,11 @@ struct ContentView: View {
             if model.isBusy {
                 ProgressView().controlSize(.small)
             }
-            Button("Export", systemImage: "square.and.arrow.up") { export() }
-                .disabled(model.image == nil || model.isBusy || model.isCropping || model.isRemovingBackground)
+            Group {
+                Button("Overwrite Original", systemImage: "square.and.arrow.down") { overwrite() }
+                Button("Export", systemImage: "square.and.arrow.up") { export() }
+            }
+            .disabled(model.image == nil || model.isBusy || model.isCropping || model.isRemovingBackground)
         }
         .padding(10)
     }
@@ -69,6 +73,18 @@ struct ContentView: View {
                 CropOverlay(model: model)
             }
         }
+        .overlay(alignment: .bottom) {
+            if let toast = model.toast {
+                Text(toast)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: model.toast)
         .clipped()
     }
 }

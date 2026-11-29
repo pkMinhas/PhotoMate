@@ -19,6 +19,9 @@ final class EditorModel {
     var viewSize = CGSize.zero
 
     var isBusy = false
+    /// A short message shown over the canvas, cleared after a moment.
+    private(set) var toast: String?
+    @ObservationIgnored private var toastTask: Task<Void, Never>?
     private(set) var isRemovingBackground = false
 
     /// Background removal mask for the current image, kept so undo and redo are instant.
@@ -66,6 +69,8 @@ final class EditorModel {
 
     func load(_ newImage: LoadedImage) {
         image = newImage
+        toastTask?.cancel()
+        toast = nil
         generation += 1
         mask = nil
         isRemovingBackground = false
@@ -81,6 +86,21 @@ final class EditorModel {
 
     func markExported(_ exported: EditState) {
         exportedState = exported
+    }
+
+    func showToast(_ message: String) {
+        toast = message
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
+        }
+    }
+
+    /// The original was replaced by a file at a new location.
+    func moveSource(to url: URL) {
+        image?.url = url
     }
 
     // MARK: - Editing

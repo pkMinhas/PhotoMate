@@ -37,7 +37,7 @@ struct ImageMetadata: @unchecked Sendable {
 }
 
 struct LoadedImage: Sendable {
-    let url: URL
+    var url: URL
     /// Full resolution, upright.
     let full: CIImage
     /// Downscaled copy, held in memory, for responsive editing.
