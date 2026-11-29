@@ -108,8 +108,8 @@ No Apple Developer account is needed. The app is signed locally to run on your o
 ### Build from the command line
 
 ```bash
-git clone <this repository's URL>
-cd <the cloned folder>
+git clone https://github.com/pkMinhas/PhotoMate.git
+cd PhotoMate
 xcodebuild -project PhotoMate.xcodeproj -scheme PhotoMate -configuration Release \
   -derivedDataPath build build
 ```
