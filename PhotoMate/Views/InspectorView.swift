@@ -26,6 +26,7 @@ struct InspectorView: View {
                             .keyboardShortcut(.cancelAction)
                     } else {
                         Button("Crop", systemImage: "crop") { model.beginCrop() }
+                            .keyboardShortcut("c", modifiers: [])
                     }
                 }
             }

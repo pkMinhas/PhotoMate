@@ -99,6 +99,7 @@ A strip below the image, so that every tool stays visible.
 | Open | Cmd+O |
 | Undo / Redo | Cmd+Z / Shift+Cmd+Z |
 | Export | Cmd+S |
+| Crop | C |
 | Zoom in / out / fit | Cmd+= / Cmd+- / Cmd+0 |
 
 ### Protecting work

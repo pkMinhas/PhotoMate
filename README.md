@@ -91,6 +91,7 @@ Your sponsorship pays for PhotoMate maintenance and for building new features.
 | Overwrite original | Shift+Cmd+S |
 | Undo / Redo | Cmd+Z / Shift+Cmd+Z |
 | Zoom in / out / fit | Cmd+= / Cmd+- / Cmd+0 |
+| Crop | C |
 | Apply / cancel crop | Return / Esc |
 
 ## Compile and install for personal use
